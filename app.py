@@ -53,6 +53,7 @@ if eval_metrics:
 # --- Spending by category ---
 st.subheader("Spending by category")
 spend_df = df[df["category"] != "Income"]
+spend_df = spend_df.assign(amount=spend_df["amount"].abs())
 cat_totals = spend_df.groupby("category", as_index=False)["amount"].sum().sort_values("amount", ascending=False)
 
 c1, c2 = st.columns([2, 1])
@@ -100,7 +101,8 @@ else:
     for _, row in anomalies.iterrows():
         txn_id = int(row["txn_id"])
         status_key = str(txn_id)
-        label = f"{row['date']:%b %d, %Y} · {row['merchant_clean']} · ${row['amount']:,.2f}"
+        amount_label = f"-${abs(row['amount']):,.2f}" if row["amount"] < 0 else f"${row['amount']:,.2f}"
+        label = f"{row['date']:%b %d, %Y} · {row['merchant_clean']} · {amount_label}"
         with st.expander(label):
             evidence = explain_anomaly(row, df)
             st.write(f"**Category:** {row['category']}")
@@ -120,7 +122,10 @@ else:
         st.dataframe(
             anomalies[["date", "merchant_clean", "category", "amount", "anomaly_score"]]
             .rename(columns={"merchant_clean": "merchant"})
-            .style.format({"amount": "${:.2f}", "anomaly_score": "{:.3f}"}),
+            .style.format({
+                "amount": lambda value: f"-${abs(value):,.2f}" if value < 0 else f"${value:,.2f}",
+                "anomaly_score": "{:.3f}",
+            }),
             use_container_width=True,
         )
 

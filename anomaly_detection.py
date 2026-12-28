@@ -64,8 +64,10 @@ def explain_anomaly(row: pd.Series, reference_df: pd.DataFrame) -> dict:
     """
     category = row["category"]
     peers = reference_df[reference_df["category"] == category]
-    amounts = peers["amount"].astype(float)
-    amount = float(row["amount"])
+    # Debits are stored as negative amounts. Compare spend magnitudes so a
+    # large debit appears high in its category's distribution.
+    amounts = peers["amount"].astype(float).abs()
+    amount = abs(float(row["amount"]))
     merchant = row["merchant_clean"]
     merchant_count = int((reference_df["merchant_clean"] == merchant).sum())
     peer_count = len(peers)
