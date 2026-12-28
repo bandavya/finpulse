@@ -20,6 +20,7 @@ The dashboard works without an API key. The optional insights panel uses a deter
 - **Anomaly detection:** compares Isolation Forest and Local Outlier Factor with a category-relative z-score baseline.
 - **Evaluation:** injected synthetic anomalies provide labels for precision, recall, and F1 comparisons. Metrics apply only to this generated dataset.
 - **Anomaly investigation:** each Isolation Forest flag includes category amount context and merchant frequency. Reviewers can mark it likely unusual, likely normal, or needing context. Decisions last for the current Streamlit session and do not retrain a model.
+- **Presentation:** custom FinPulse favicon, responsive dashboard layout, and a light/dark appearance toggle.
 - **Dashboard:** shows category totals, monthly trends, validation details, model metrics, and flagged transactions.
 
 ## Pipeline

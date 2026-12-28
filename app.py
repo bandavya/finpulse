@@ -1,5 +1,6 @@
 import os
 import sys
+from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
@@ -18,19 +19,32 @@ from anomaly_detection import (
 from llm_insights import generate_insights
 
 
-st.set_page_config(page_title="FinPulse | Spending signals", page_icon="◉", layout="wide")
+FINPULSE_ICON = (Path(__file__).parent / "assets" / "finpulse-favicon.svg").read_text(encoding="utf-8")
+st.set_page_config(page_title="FinPulse | Spending signals", page_icon=FINPULSE_ICON, layout="wide")
+
+dark_mode = st.sidebar.toggle("Dark mode", key="dark_mode", value=False)
+theme_values = {
+    "INK": "#E7EEF8" if dark_mode else "#17243A",
+    "MUTED": "#A7B4C6" if dark_mode else "#728097",
+    "LINE": "#29384C" if dark_mode else "#E6EBF2",
+    "CANVAS": "#0B1220" if dark_mode else "#F4F7FB",
+    "SURFACE": "#121D2E" if dark_mode else "#FFFFFF",
+    "GRID": "#26364A" if dark_mode else "#E9EEF4",
+    "CHART_INK": "#B8C5D6" if dark_mode else "#536176",
+}
 
 st.markdown(
     """
     <style>
     @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
-    :root { --ink:#17243a; --muted:#728097; --line:#e6ebf2; --canvas:#f4f7fb; }
+    :root { --ink:$INK; --muted:$MUTED; --line:$LINE; --canvas:$CANVAS; --surface:$SURFACE; --grid:$GRID; --chart-ink:$CHART_INK; }
     .stApp { background:var(--canvas); color:var(--ink); }
-    [data-testid="stHeader"] { background:rgba(244,247,251,.92); }
+    [data-testid="stHeader"] { background:var(--canvas); }
     [data-testid="stAppViewContainer"] > .main .block-container { max-width:1420px; padding-top:2rem; padding-bottom:3rem; }
     [data-testid="stSidebar"] { background:#10213a; }
     [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p { color:#bfd0de; }
     [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h3 { color:#fff; }
+    [data-testid="stSidebar"] [data-testid="stWidgetLabel"], [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p { color:#e7eef8 !important; }
     html, body, [class*="css"] { font-family:'DM Sans',sans-serif; }
     h1, h2, h3 { font-family:'Manrope',sans-serif; color:var(--ink); }
     .hero { padding:2rem 2.2rem 1.9rem; border-radius:22px; color:white; margin:0 0 1.3rem;
@@ -40,20 +54,21 @@ st.markdown(
     .hero h1 { color:#fff; font-size:clamp(1.85rem,3vw,2.55rem); line-height:1.12; margin:0 0 .55rem; letter-spacing:-.04em; }
     .hero p { color:#d1e1eb; max-width:670px; margin:0; font-size:.98rem; }
     .hero-chip { display:inline-block; margin-top:1.2rem; border:1px solid rgba(255,255,255,.2); border-radius:999px; padding:.35rem .7rem; color:#e5f4f4; font-size:.75rem; background:rgba(255,255,255,.08); }
-    [data-testid="stMetric"] { background:#fff; border:1px solid var(--line); border-radius:15px; padding:1rem 1.1rem; box-shadow:0 5px 16px rgba(30,51,76,.035); }
+    [data-testid="stMetric"] { background:var(--surface); border:1px solid var(--line); border-radius:15px; padding:1rem 1.1rem; box-shadow:0 5px 16px rgba(30,51,76,.08); }
     [data-testid="stMetricLabel"] p { color:var(--muted); font-size:.77rem; font-weight:600; }
     [data-testid="stMetricValue"] { color:var(--ink); font-family:'Manrope',sans-serif; }
     [data-testid="stTabs"] { margin-top:1.4rem; }
     [data-testid="stTabs"] button { font-weight:600; }
-    [data-testid="stTabs"] button[role="tab"] { color:#607189; }
+    [data-testid="stTabs"] button[role="tab"] { color:var(--muted); }
     [data-testid="stTabs"] button[role="tab"][aria-selected="true"] { color:#0f8b8d; }
-    [data-testid="stExpander"] { background:#fff; border:1px solid var(--line); border-radius:12px; }
+    [data-testid="stExpander"] { background:var(--surface); border:1px solid var(--line); border-radius:12px; }
     div[data-testid="stCaptionContainer"] { color:var(--muted); }
+    [data-baseweb="select"] > div, [data-testid="stTextInput"] input { background:var(--surface); color:var(--ink); border-color:var(--line); }
     .section-note { color:var(--muted); margin-top:-.55rem; margin-bottom:1rem; }
     .stButton > button { border-radius:10px; font-weight:600; }
     @media (max-width:700px) { [data-testid="stAppViewContainer"] > .main .block-container { padding:1rem 1rem 2rem; } .hero { padding:1.5rem; border-radius:17px; } }
     </style>
-    """,
+    """.replace("$INK", theme_values["INK"]).replace("$MUTED", theme_values["MUTED"]).replace("$LINE", theme_values["LINE"]).replace("$CANVAS", theme_values["CANVAS"]).replace("$SURFACE", theme_values["SURFACE"]).replace("$GRID", theme_values["GRID"]).replace("$CHART_INK", theme_values["CHART_INK"]),
     unsafe_allow_html=True,
 )
 
@@ -115,14 +130,14 @@ with overview_tab:
     palette = ["#0F8B8D", "#2C6E9B", "#7B6DC9", "#E1A74E", "#D66B63", "#5D9A72", "#4D7592", "#B879A2", "#8F9A4D"]
     with left:
         bar = px.bar(cat_totals.sort_values("amount"), x="amount", y="category", orientation="h", color="category", color_discrete_sequence=palette, labels={"amount": "Total spend ($)", "category": ""})
-        bar.update_layout(showlegend=False, height=370, margin=dict(l=8, r=18, t=18, b=12), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=dict(family="DM Sans, sans-serif", color="#536176"))
-        bar.update_xaxes(showgrid=True, gridcolor="#e9eef4", zeroline=False, tickprefix="$", tickformat="~s")
+        bar.update_layout(showlegend=False, height=370, margin=dict(l=8, r=18, t=18, b=12), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=dict(family="DM Sans, sans-serif", color=theme_values["CHART_INK"]))
+        bar.update_xaxes(showgrid=True, gridcolor=theme_values["GRID"], zeroline=False, tickprefix="$", tickformat="~s")
         bar.update_yaxes(showgrid=False, categoryorder="total ascending")
         st.plotly_chart(bar, use_container_width=True, config={"displayModeBar": False})
     with right:
         donut = px.pie(cat_totals, names="category", values="amount", hole=.68, color_discrete_sequence=palette)
         donut.update_traces(textposition="outside", textinfo="percent", hovertemplate="%{label}<br>$%{value:,.0f}<extra></extra>")
-        donut.update_layout(height=370, showlegend=True, legend=dict(orientation="h", y=-.08, x=0), margin=dict(l=8, r=8, t=18, b=30), paper_bgcolor="rgba(0,0,0,0)", font=dict(family="DM Sans, sans-serif", color="#536176"))
+        donut.update_layout(height=370, showlegend=True, legend=dict(orientation="h", y=-.08, x=0), margin=dict(l=8, r=8, t=18, b=30), paper_bgcolor="rgba(0,0,0,0)", font=dict(family="DM Sans, sans-serif", color=theme_values["CHART_INK"]))
         st.plotly_chart(donut, use_container_width=True, config={"displayModeBar": False})
 
     st.subheader("Monthly rhythm")
@@ -130,8 +145,8 @@ with overview_tab:
     trend_df = spend_df.assign(month=df.loc[spend_df.index, "month"]).groupby(["month", "category"], as_index=False)["amount"].sum()
     trend = px.line(trend_df, x="month", y="amount", color="category", markers=True, color_discrete_sequence=palette, labels={"month": "", "amount": "Spend ($)", "category": "Category"})
     trend.update_traces(line=dict(width=2.5), marker=dict(size=6))
-    trend.update_layout(height=350, hovermode="x unified", margin=dict(l=8, r=18, t=18, b=12), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=dict(family="DM Sans, sans-serif", color="#536176"), legend=dict(orientation="h", y=1.12, x=0))
-    trend.update_yaxes(showgrid=True, gridcolor="#e9eef4", zeroline=False, tickprefix="$", tickformat="~s")
+    trend.update_layout(height=350, hovermode="x unified", margin=dict(l=8, r=18, t=18, b=12), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=dict(family="DM Sans, sans-serif", color=theme_values["CHART_INK"]), legend=dict(orientation="h", y=1.12, x=0))
+    trend.update_yaxes(showgrid=True, gridcolor=theme_values["GRID"], zeroline=False, tickprefix="$", tickformat="~s")
     trend.update_xaxes(showgrid=False)
     st.plotly_chart(trend, use_container_width=True, config={"displayModeBar": False})
 
