@@ -71,7 +71,7 @@ with st.sidebar:
     st.markdown("### FinPulse")
     st.caption("Explore a generated transaction history.")
     n_months = st.slider("History length", 2, 12, 6, format="%d months")
-    anomaly_rate = st.slider("Injected anomaly rate", 0.01, 0.08, 0.03, step=0.01, format="%.0f%%")
+    anomaly_rate = st.slider("Injected anomaly rate", 0.01, 0.08, 0.03, step=0.01, format="%.2f")
     st.divider()
     st.caption("Demo data is synthetic and contains labeled high-amount examples for evaluation.")
 
