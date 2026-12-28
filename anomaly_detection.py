@@ -56,6 +56,45 @@ def detect_anomalies(df: pd.DataFrame, contamination=0.03):
     return featured, model
 
 
+def explain_anomaly(row: pd.Series, reference_df: pd.DataFrame) -> dict:
+    """Build a transparent, data-backed summary for one flagged transaction.
+
+    This is a post-hoc explanation of the features used by the detector, not
+    a causal explanation of why Isolation Forest made its decision.
+    """
+    category = row["category"]
+    peers = reference_df[reference_df["category"] == category]
+    amounts = peers["amount"].astype(float)
+    amount = float(row["amount"])
+    merchant = row["merchant_clean"]
+    merchant_count = int((reference_df["merchant_clean"] == merchant).sum())
+    peer_count = len(peers)
+
+    if peer_count:
+        percentile = float((amounts <= amount).mean() * 100)
+        median = float(amounts.median())
+        amount_context = (
+            f"${amount:,.2f} is at about the {percentile:.0f}th percentile "
+            f"of {peer_count} generated {category} transactions; their median "
+            f"is ${median:,.2f}."
+        )
+    else:
+        amount_context = f"There are no other {category} transactions for comparison."
+
+    return {
+        "amount_context": amount_context,
+        "merchant_context": (
+            f"This cleaned merchant appears {merchant_count} time"
+            f"{'s' if merchant_count != 1 else ''} in the generated dataset."
+        ),
+        "model_context": (
+            "Isolation Forest flagged this row using amount, category-relative "
+            "amount, calendar day, and merchant frequency together. These "
+            "comparisons describe the demo data; they do not establish fraud."
+        ),
+    }
+
+
 def detect_anomalies_lof(df: pd.DataFrame, contamination=0.03):
     """Local Outlier Factor: a density-based alternative to Isolation Forest.
     Where Isolation Forest isolates points via random partitioning, LOF flags
@@ -119,3 +158,4 @@ def evaluate_against_ground_truth(featured_df: pd.DataFrame):
         "n_true_anomalies": int(y_true.sum()),
         "n_flagged": int(y_pred.sum()),
     }
+

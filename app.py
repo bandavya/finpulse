@@ -8,7 +8,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
 
 from data_generator import generate_transactions
 from preprocessing import preprocess, train_categorizer, categorize
-from anomaly_detection import detect_anomalies, evaluate_against_ground_truth, compare_detectors
+from anomaly_detection import detect_anomalies, evaluate_against_ground_truth, compare_detectors, explain_anomaly
 from llm_insights import generate_insights
 
 st.set_page_config(page_title="FinPulse", page_icon="💳", layout="wide")
@@ -71,7 +71,7 @@ fig_trend = px.line(trend_df, x="month", y="amount", color="category", markers=T
 st.plotly_chart(fig_trend, use_container_width=True)
 
 # --- Anomalies ---
-st.subheader("⚠️ Flagged anomalies")
+st.subheader("⚠️ Anomaly investigation")
 anomalies = df[df["predicted_anomaly"]].sort_values("anomaly_score")
 if eval_metrics:
     st.caption(
@@ -80,12 +80,49 @@ if eval_metrics:
         f"F1: {eval_metrics['f1']} ({eval_metrics['n_true_anomalies']} true anomalies, "
         f"{eval_metrics['n_flagged']} flagged)."
     )
-st.dataframe(
-    anomalies[["date", "merchant_clean", "category", "amount", "anomaly_score"]]
-    .rename(columns={"merchant_clean": "merchant"})
-    .style.format({"amount": "${:.2f}", "anomaly_score": "{:.3f}"}),
-    use_container_width=True,
-)
+st.caption("Review the evidence behind each model flag. A flag is a prompt for review, not a fraud determination.")
+if anomalies.empty:
+    st.info("No transactions were flagged with the current settings.")
+else:
+    review_key = f"anomaly_reviews_{n_months}_{anomaly_rate:.2f}"
+    if review_key not in st.session_state:
+        st.session_state[review_key] = {}
+    review_labels = ["Unreviewed", "Likely unusual", "Likely normal", "Needs more context"]
+    review_state = st.session_state[review_key]
+
+    reviewed = sum(value != "Unreviewed" for value in review_state.values())
+    likely_normal = sum(value == "Likely normal" for value in review_state.values())
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Flagged for review", len(anomalies))
+    m2.metric("Reviewed this session", reviewed)
+    m3.metric("Marked likely normal", likely_normal)
+
+    for _, row in anomalies.iterrows():
+        txn_id = int(row["txn_id"])
+        status_key = str(txn_id)
+        label = f"{row['date']:%b %d, %Y} · {row['merchant_clean']} · ${row['amount']:,.2f}"
+        with st.expander(label):
+            evidence = explain_anomaly(row, df)
+            st.write(f"**Category:** {row['category']}")
+            st.write(f"**Amount context:** {evidence['amount_context']}")
+            st.write(f"**Merchant context:** {evidence['merchant_context']}")
+            st.write(f"**How the flag was produced:** {evidence['model_context']}")
+            st.caption(f"Isolation Forest score: {row['anomaly_score']:.3f} (lower scores are more unusual)")
+            selected = st.selectbox(
+                "Reviewer assessment",
+                review_labels,
+                index=review_labels.index(review_state.get(status_key, "Unreviewed")),
+                key=f"review_{review_key}_{status_key}",
+            )
+            review_state[status_key] = selected
+
+    with st.expander("All flagged transactions"):
+        st.dataframe(
+            anomalies[["date", "merchant_clean", "category", "amount", "anomaly_score"]]
+            .rename(columns={"merchant_clean": "merchant"})
+            .style.format({"amount": "${:.2f}", "anomaly_score": "{:.3f}"}),
+            use_container_width=True,
+        )
 
 with st.expander("Compare detection methods (Isolation Forest vs LOF vs z-score baseline)"):
     comparison_df = compare_detectors(df, contamination=anomaly_rate)
@@ -116,3 +153,4 @@ with st.expander("Model details: categorization report (held-out test set)"):
 
 with st.expander("Data validation report"):
     st.json(validation_report)
+

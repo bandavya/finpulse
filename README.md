@@ -1,51 +1,44 @@
-# FinPulse — Behavioral Finance Intelligence Pipeline
+# FinPulse
 
-A financial analytics dashboard that ingests messy transaction data, categorizes it with a trained ML classifier, flags statistically unusual transactions, and generates LLM-based natural-language insights grounded in precomputed stats.
+FinPulse is a portfolio demo for transaction analytics. It generates intentionally messy sample transactions, cleans them, predicts spending categories, flags unusual records, and presents the results in a Streamlit dashboard.
 
-## Run it
+**Data note:** all transactions are synthetic. This demo does not connect to a bank and is not a fraud detector.
+
+## Run locally
 
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
-No API key needed — the LLM insights panel runs in a deterministic mock mode without one. Paste an OpenAI key in the sidebar field to get live insights.
+The dashboard works without an API key. The optional insights panel uses a deterministic mock response by default; entering an OpenAI API key enables live LLM-generated text.
 
-## Run tests
+## What it demonstrates
 
-```bash
-python -m pytest tests/ -v
-```
-
-28 tests covering preprocessing edge cases (malformed dates/amounts/merchant strings) and anomaly detector behavior. CI runs these on every push (`.github/workflows/test.yml`).
+- **Data quality:** handles mixed date and currency formats, noisy merchant strings, and invalid rows, then reports validation counts.
+- **Merchant categorization:** uses character n-gram TF-IDF features and Logistic Regression to classify cleaned merchant names.
+- **Anomaly detection:** compares Isolation Forest and Local Outlier Factor with a category-relative z-score baseline.
+- **Evaluation:** injected synthetic anomalies provide labels for precision, recall, and F1 comparisons. Metrics apply only to this generated dataset.
+- **Anomaly investigation:** each Isolation Forest flag includes category amount context and merchant frequency. Reviewers can mark it likely unusual, likely normal, or needing context. Decisions last for the current Streamlit session and do not retrain a model.
+- **Dashboard:** shows category totals, monthly trends, validation details, model metrics, and flagged transactions.
 
 ## Pipeline
 
-1. **`data_generator.py`** — synthetic transaction data with realistic messiness (mixed date formats, currency-symbol variants, store-number noise in merchant strings) and a known set of injected anomalies, so detection quality can be measured against ground truth rather than assumed.
-2. **`preprocessing.py`** — normalizes dates/amounts/merchant text, validates and drops malformed rows, and trains a **TF-IDF (character n-gram) + Logistic Regression** pipeline to categorize transactions from merchant text. Character n-grams (not word-level) were chosen so the model generalizes to unseen store numbers and partial merchant strings (e.g. `"STARBUCKS #9981"` categorizes correctly even if `#9981` never appeared in training).
-3. **`anomaly_detection.py`** — engineers category-relative features (a transaction's z-score *within its own category*, not globally) and runs **Isolation Forest**, chosen over a fixed threshold rule because spending anomalies are multivariate and amount distributions are right-skewed, not normal.
-4. **`llm_insights.py`** — sends only precomputed aggregate stats (never raw transactions) to the LLM with a strict JSON schema, so generated insights are traceable to real numbers rather than free-floating claims.
-5. **`app.py`** — Streamlit dashboard: category breakdown, monthly trend, anomaly table with per-detection scores, a detector comparison panel, and the insights panel.
+1. `data_generator.py` creates records across 10 categories, varies their input formats, and injects labeled high-amount examples.
+2. `preprocessing.py` normalizes dates, amounts, and merchant names, drops invalid rows, then trains the merchant categorizer.
+3. `anomaly_detection.py` builds amount, category-relative amount, calendar, and merchant-frequency features. Isolation Forest is the primary detector; LOF and a z-score baseline provide comparisons.
+4. `app.py` connects the pipeline to the dashboard and exposes the investigation workflow.
+5. `llm_insights.py` can create structured natural-language summaries from category totals and flagged-record details, or return a mock response without a key.
 
-## Detector comparison
+## Limitations and next steps
 
-`anomaly_detection.py` implements three detectors and evaluates each against the synthetic ground-truth anomalies:
+The demo uses generated transactions with deliberately injected high amounts. That makes the evaluation reproducible, but it does not establish performance on real financial data. Reviewer decisions are session-only and are not persisted or used for model training. A useful next extension would be CSV upload with an explicit column-mapping and validation flow, followed by a separate evaluation on an anonymized dataset.
 
-- **Isolation Forest** — the primary detector; isolates points via random recursive partitioning, works well on multivariate, non-normal features.
-- **Local Outlier Factor** — density-based alternative; flags points whose local neighborhood is sparser than their neighbors'.
-- **Z-score baseline** — naive univariate rule (category-relative amount z-score only), included so the more sophisticated methods' value is *measured*, not assumed.
+## Tests
 
-The dashboard's "Compare detection methods" panel shows precision/recall/F1 for all three side by side.
+The test modules are `test_preprocessing.py` and `test_anomaly_detection.py` at the repository root. Run them with:
 
-## Notes on design decisions
+```bash
+python -m pytest test_preprocessing.py test_anomaly_detection.py -v
+```
 
-- **Isolation Forest** was chosen as the primary detector over a fixed z-score threshold because spending anomalies are multivariate and amount distributions are right-skewed, not normal. The comparison panel above shows this measured against alternatives rather than assumed.
-- **Character n-grams** (not word-level tokens) in the TF-IDF categorizer let it generalize to merchant strings with unseen store numbers or partial text.
-- **The LLM insight layer only ever sees precomputed aggregate stats**, never raw transactions — this bounds what it can claim and avoids hallucinated financial figures.
-- The validation/drop report in the dashboard sidebar shows exactly what data quality issues were caught during preprocessing.
-
-## Possible extensions
-
-- Swap synthetic data for a real (anonymized) export and re-tune the `contamination` rate.
-- Add a budget/forecasting feature (e.g. time-series prediction of next month's category spend).
-- Let users mark flagged anomalies as false positives and retrain on that feedback.

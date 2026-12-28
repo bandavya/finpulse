@@ -17,4 +17,5 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Run tests
-        run: python -m pytest tests/ -v
+        run: python -m pytest test_preprocessing.py test_anomaly_detection.py -v
+
