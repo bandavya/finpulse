@@ -1,20 +1,56 @@
-import streamlit as st
+import os
+import sys
+
 import pandas as pd
 import plotly.express as px
-import sys
-import os
+import streamlit as st
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
 
 from data_generator import generate_transactions
-from preprocessing import preprocess, train_categorizer, categorize
-from anomaly_detection import detect_anomalies, evaluate_against_ground_truth, compare_detectors, explain_anomaly
+from preprocessing import categorize, preprocess, train_categorizer
+from anomaly_detection import (
+    compare_detectors,
+    detect_anomalies,
+    evaluate_against_ground_truth,
+    explain_anomaly,
+)
 from llm_insights import generate_insights
 
-st.set_page_config(page_title="FinPulse", page_icon="💳", layout="wide")
 
-st.title("💳 FinPulse — Behavioral Finance Intelligence Pipeline")
-st.caption("Transaction categorization (TF-IDF + Logistic Regression) · Anomaly detection (Isolation Forest) · LLM-generated insights")
+st.set_page_config(page_title="FinPulse | Spending signals", page_icon="◉", layout="wide")
+
+st.markdown(
+    """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+    :root { --ink:#17243a; --muted:#728097; --line:#e6ebf2; --canvas:#f4f7fb; }
+    .stApp { background:var(--canvas); color:var(--ink); }
+    [data-testid="stHeader"] { background:rgba(244,247,251,.92); }
+    [data-testid="stAppViewContainer"] > .main .block-container { max-width:1420px; padding-top:2rem; padding-bottom:3rem; }
+    html, body, [class*="css"] { font-family:'DM Sans',sans-serif; }
+    h1, h2, h3 { font-family:'Manrope',sans-serif; color:var(--ink); }
+    .hero { padding:2rem 2.2rem 1.9rem; border-radius:22px; color:white; margin:0 0 1.3rem;
+      background:radial-gradient(circle at 86% 8%,rgba(87,219,204,.32),transparent 27%),linear-gradient(118deg,#10213a 0%,#183a59 61%,#0f777e 100%);
+      box-shadow:0 16px 36px rgba(22,49,77,.14); }
+    .hero-kicker { text-transform:uppercase; letter-spacing:.15em; font-size:.68rem; font-weight:700; color:#8fe1d7; margin-bottom:.75rem; }
+    .hero h1 { color:#fff; font-size:clamp(1.85rem,3vw,2.55rem); line-height:1.12; margin:0 0 .55rem; letter-spacing:-.04em; }
+    .hero p { color:#d1e1eb; max-width:670px; margin:0; font-size:.98rem; }
+    .hero-chip { display:inline-block; margin-top:1.2rem; border:1px solid rgba(255,255,255,.2); border-radius:999px; padding:.35rem .7rem; color:#e5f4f4; font-size:.75rem; background:rgba(255,255,255,.08); }
+    [data-testid="stMetric"] { background:#fff; border:1px solid var(--line); border-radius:15px; padding:1rem 1.1rem; box-shadow:0 5px 16px rgba(30,51,76,.035); }
+    [data-testid="stMetricLabel"] p { color:var(--muted); font-size:.77rem; font-weight:600; }
+    [data-testid="stMetricValue"] { color:var(--ink); font-family:'Manrope',sans-serif; }
+    [data-testid="stTabs"] { margin-top:1.4rem; }
+    [data-testid="stTabs"] button { font-weight:600; }
+    [data-testid="stExpander"] { background:#fff; border:1px solid var(--line); border-radius:12px; }
+    div[data-testid="stCaptionContainer"] { color:var(--muted); }
+    .section-note { color:var(--muted); margin-top:-.55rem; margin-bottom:1rem; }
+    .stButton > button { border-radius:10px; font-weight:600; }
+    @media (max-width:700px) { [data-testid="stAppViewContainer"] > .main .block-container { padding:1rem 1rem 2rem; } .hero { padding:1.5rem; border-radius:17px; } }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 @st.cache_data
@@ -22,140 +58,145 @@ def load_and_process(n_months, anomaly_rate):
     raw = generate_transactions(n_months=n_months, anomaly_rate=anomaly_rate)
     cleaned = preprocess(raw)
     validation_report = cleaned.attrs.get("validation_report", {})
-
     pipeline, clf_report = train_categorizer(cleaned)
     preds, confidences = categorize(pipeline, cleaned["merchant_clean"])
     cleaned["category"] = preds
     cleaned["category_confidence"] = confidences
-
     featured, _ = detect_anomalies(cleaned)
     eval_metrics = evaluate_against_ground_truth(featured)
-
     return featured, validation_report, clf_report, eval_metrics
 
 
 with st.sidebar:
-    st.header("Data settings")
-    n_months = st.slider("Months of transaction history", 2, 12, 6)
-    anomaly_rate = st.slider("Injected anomaly rate", 0.01, 0.08, 0.03, step=0.01)
-    st.caption("Data is synthetically generated with known ground-truth anomalies, so detection accuracy below is measured, not assumed.")
+    st.markdown("### FinPulse")
+    st.caption("Explore a generated transaction history.")
+    n_months = st.slider("History length", 2, 12, 6, format="%d months")
+    anomaly_rate = st.slider("Injected anomaly rate", 0.01, 0.08, 0.03, step=0.01, format="%.0f%%")
+    st.divider()
+    st.caption("Demo data is synthetic and contains labeled high-amount examples for evaluation.")
+
 
 df, validation_report, clf_report, eval_metrics = load_and_process(n_months, anomaly_rate)
-
-# --- Top-line metrics ---
-col1, col2, col3, col4 = st.columns(4)
-col1.metric("Transactions processed", f"{validation_report.get('rows_out', len(df)):,}")
-col2.metric("Rows dropped (validation)", validation_report.get("rows_dropped", 0))
-col3.metric("Categorizer accuracy (held-out)", f"{clf_report['accuracy']*100:.1f}%")
-if eval_metrics:
-    col4.metric("Anomaly detector F1", eval_metrics["f1"])
-
-# --- Spending by category ---
-st.subheader("Spending by category")
-spend_df = df[df["category"] != "Income"]
-spend_df = spend_df.assign(amount=spend_df["amount"].abs())
+spend_df = df[df["category"] != "Income"].copy()
+spend_df["amount"] = spend_df["amount"].abs()
 cat_totals = spend_df.groupby("category", as_index=False)["amount"].sum().sort_values("amount", ascending=False)
-
-c1, c2 = st.columns([2, 1])
-with c1:
-    fig_bar = px.bar(cat_totals, x="category", y="amount", title="Total spend by category")
-    st.plotly_chart(fig_bar, use_container_width=True)
-with c2:
-    fig_pie = px.pie(cat_totals, names="category", values="amount", title="Share of spend")
-    st.plotly_chart(fig_pie, use_container_width=True)
-
-# --- Trend over time ---
-st.subheader("Spending trend")
-df["month"] = df["date"].dt.to_period("M").astype(str)
-trend_df = spend_df.assign(month=df.loc[spend_df.index, "month"]).groupby(["month", "category"], as_index=False)["amount"].sum()
-fig_trend = px.line(trend_df, x="month", y="amount", color="category", markers=True, title="Monthly spend by category")
-st.plotly_chart(fig_trend, use_container_width=True)
-
-# --- Anomalies ---
-st.subheader("⚠️ Anomaly investigation")
 anomalies = df[df["predicted_anomaly"]].sort_values("anomaly_score")
-if eval_metrics:
-    st.caption(
-        f"Detector performance on this synthetic dataset — "
-        f"precision: {eval_metrics['precision']}, recall: {eval_metrics['recall']}, "
-        f"F1: {eval_metrics['f1']} ({eval_metrics['n_true_anomalies']} true anomalies, "
-        f"{eval_metrics['n_flagged']} flagged)."
-    )
-st.caption("Review the evidence behind each model flag. A flag is a prompt for review, not a fraud determination.")
-if anomalies.empty:
-    st.info("No transactions were flagged with the current settings.")
-else:
-    review_key = f"anomaly_reviews_{n_months}_{anomaly_rate:.2f}"
-    if review_key not in st.session_state:
-        st.session_state[review_key] = {}
-    review_labels = ["Unreviewed", "Likely unusual", "Likely normal", "Needs more context"]
-    review_state = st.session_state[review_key]
+top_category = cat_totals.iloc[0] if not cat_totals.empty else {"category": "—", "amount": 0}
 
-    reviewed = sum(value != "Unreviewed" for value in review_state.values())
-    likely_normal = sum(value == "Likely normal" for value in review_state.values())
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Flagged for review", len(anomalies))
-    m2.metric("Reviewed this session", reviewed)
-    m3.metric("Marked likely normal", likely_normal)
+st.markdown(
+    f"""
+    <section class="hero">
+      <div class="hero-kicker">FinPulse · transaction intelligence</div>
+      <h1>Spending, with signals.</h1>
+      <p>Turn messy transaction descriptions into a clear view of category trends and records worth a closer look.</p>
+      <span class="hero-chip">Synthetic demo data&nbsp; · &nbsp;{n_months} month view</span>
+    </section>
+    """,
+    unsafe_allow_html=True,
+)
 
-    for _, row in anomalies.iterrows():
-        txn_id = int(row["txn_id"])
-        status_key = str(txn_id)
-        amount_label = f"-${abs(row['amount']):,.2f}" if row["amount"] < 0 else f"${row['amount']:,.2f}"
-        label = f"{row['date']:%b %d, %Y} · {row['merchant_clean']} · {amount_label}"
-        with st.expander(label):
-            evidence = explain_anomaly(row, df)
-            st.write(f"**Category:** {row['category']}")
-            st.write(f"**Amount context:** {evidence['amount_context']}")
-            st.write(f"**Merchant context:** {evidence['merchant_context']}")
-            st.write(f"**How the flag was produced:** {evidence['model_context']}")
-            st.caption(f"Isolation Forest score: {row['anomaly_score']:.3f} (lower scores are more unusual)")
-            selected = st.selectbox(
-                "Reviewer assessment",
-                review_labels,
-                index=review_labels.index(review_state.get(status_key, "Unreviewed")),
-                key=f"review_{review_key}_{status_key}",
-            )
-            review_state[status_key] = selected
+m1, m2, m3, m4 = st.columns(4)
+m1.metric("Transactions", f"{validation_report.get('rows_out', len(df)):,}", help="Rows retained after validation")
+m2.metric("Top spend category", str(top_category["category"]), f"${top_category['amount']:,.0f}")
+m3.metric("Flagged for review", f"{len(anomalies):,}", help="Model flags; not fraud determinations")
+m4.metric("Detector F1", f"{eval_metrics['f1']:.3f}" if eval_metrics else "N/A", help="Measured against injected labels in this synthetic dataset")
 
-    with st.expander("All flagged transactions"):
-        st.dataframe(
-            anomalies[["date", "merchant_clean", "category", "amount", "anomaly_score"]]
-            .rename(columns={"merchant_clean": "merchant"})
-            .style.format({
-                "amount": lambda value: f"-${abs(value):,.2f}" if value < 0 else f"${value:,.2f}",
-                "anomaly_score": "{:.3f}",
-            }),
-            use_container_width=True,
-        )
+overview_tab, review_tab, methods_tab, insights_tab = st.tabs(["Overview", "Investigate flags", "Models & data", "AI insights"])
 
-with st.expander("Compare detection methods (Isolation Forest vs LOF vs z-score baseline)"):
+with overview_tab:
+    st.subheader("Where the money goes")
+    st.markdown('<div class="section-note">Spend is shown as positive dollars; income is excluded from these charts.</div>', unsafe_allow_html=True)
+    left, right = st.columns([1.25, .75], gap="large")
+    palette = ["#0F8B8D", "#2C6E9B", "#7B6DC9", "#E1A74E", "#D66B63", "#5D9A72", "#4D7592", "#B879A2", "#8F9A4D"]
+    with left:
+        bar = px.bar(cat_totals.sort_values("amount"), x="amount", y="category", orientation="h", color="category", color_discrete_sequence=palette, labels={"amount": "Total spend ($)", "category": ""})
+        bar.update_layout(showlegend=False, height=370, margin=dict(l=8, r=18, t=18, b=12), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=dict(family="DM Sans, sans-serif", color="#536176"))
+        bar.update_xaxes(showgrid=True, gridcolor="#e9eef4", zeroline=False, tickprefix="$", tickformat="~s")
+        bar.update_yaxes(showgrid=False, categoryorder="total ascending")
+        st.plotly_chart(bar, use_container_width=True, config={"displayModeBar": False})
+    with right:
+        donut = px.pie(cat_totals, names="category", values="amount", hole=.68, color_discrete_sequence=palette)
+        donut.update_traces(textposition="outside", textinfo="percent", hovertemplate="%{label}<br>$%{value:,.0f}<extra></extra>")
+        donut.update_layout(height=370, showlegend=True, legend=dict(orientation="h", y=-.08, x=0), margin=dict(l=8, r=8, t=18, b=30), paper_bgcolor="rgba(0,0,0,0)", font=dict(family="DM Sans, sans-serif", color="#536176"))
+        st.plotly_chart(donut, use_container_width=True, config={"displayModeBar": False})
+
+    st.subheader("Monthly rhythm")
+    df["month"] = df["date"].dt.to_period("M").astype(str)
+    trend_df = spend_df.assign(month=df.loc[spend_df.index, "month"]).groupby(["month", "category"], as_index=False)["amount"].sum()
+    trend = px.line(trend_df, x="month", y="amount", color="category", markers=True, color_discrete_sequence=palette, labels={"month": "", "amount": "Spend ($)", "category": "Category"})
+    trend.update_traces(line=dict(width=2.5), marker=dict(size=6))
+    trend.update_layout(height=350, hovermode="x unified", margin=dict(l=8, r=18, t=18, b=12), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=dict(family="DM Sans, sans-serif", color="#536176"), legend=dict(orientation="h", y=1.12, x=0))
+    trend.update_yaxes(showgrid=True, gridcolor="#e9eef4", zeroline=False, tickprefix="$", tickformat="~s")
+    trend.update_xaxes(showgrid=False)
+    st.plotly_chart(trend, use_container_width=True, config={"displayModeBar": False})
+
+with review_tab:
+    st.subheader("Anomaly investigation")
+    st.markdown('<div class="section-note">A model flag is a prompt for review, not a fraud determination.</div>', unsafe_allow_html=True)
+    if eval_metrics:
+        st.caption(f"On this synthetic sample: precision {eval_metrics['precision']:.3f} · recall {eval_metrics['recall']:.3f} · F1 {eval_metrics['f1']:.3f} · {eval_metrics['n_true_anomalies']} injected labels · {eval_metrics['n_flagged']} flags")
+    if anomalies.empty:
+        st.info("No transactions were flagged with these settings.")
+    else:
+        review_key = f"anomaly_reviews_{n_months}_{anomaly_rate:.2f}"
+        if review_key not in st.session_state:
+            st.session_state[review_key] = {}
+        review_state = st.session_state[review_key]
+        review_labels = ["Unreviewed", "Likely unusual", "Likely normal", "Needs more context"]
+        reviewed = sum(value != "Unreviewed" for value in review_state.values())
+        likely_normal = sum(value == "Likely normal" for value in review_state.values())
+        a, b, c = st.columns(3)
+        a.metric("In queue", len(anomalies))
+        b.metric("Reviewed this session", reviewed)
+        c.metric("Marked likely normal", likely_normal)
+        for _, row in anomalies.iterrows():
+            txn_id = int(row["txn_id"])
+            status_key = str(txn_id)
+            amount_label = f"-${abs(row['amount']):,.2f}" if row["amount"] < 0 else f"${row['amount']:,.2f}"
+            with st.expander(f"{row['date']:%b %d, %Y}  ·  {row['merchant_clean']}  ·  {amount_label}"):
+                evidence = explain_anomaly(row, df)
+                info, choice = st.columns([1.55, .75], gap="large")
+                with info:
+                    st.markdown(f"**{row['category']}**  ·  score `{row['anomaly_score']:.3f}`")
+                    st.write(evidence["amount_context"])
+                    st.write(evidence["merchant_context"])
+                    st.caption(evidence["model_context"])
+                with choice:
+                    selected = st.selectbox("Your assessment", review_labels, index=review_labels.index(review_state.get(status_key, "Unreviewed")), key=f"review_{review_key}_{status_key}")
+                    review_state[status_key] = selected
+        with st.expander("View all flagged rows"):
+            st.dataframe(anomalies[["date", "merchant_clean", "category", "amount", "anomaly_score"]].rename(columns={"merchant_clean": "merchant"}).style.format({"amount": lambda value: f"-${abs(value):,.2f}" if value < 0 else f"${value:,.2f}", "anomaly_score": "{:.3f}"}), use_container_width=True)
+
+with methods_tab:
+    st.subheader("Compare detection methods")
+    st.markdown('<div class="section-note">All scores below use the generated labels. They are not real-world performance estimates.</div>', unsafe_allow_html=True)
     comparison_df = compare_detectors(df, contamination=anomaly_rate)
-    st.dataframe(comparison_df, use_container_width=True)
-    st.caption(
-        "Precision/recall/F1 measured against the synthetic ground-truth anomalies. "
-        "Isolation Forest and LOF use the same engineered features; the baseline uses "
-        "only category-relative amount z-score."
-    )
+    st.dataframe(comparison_df, use_container_width=True, hide_index=True)
+    col_model, col_validation = st.columns(2, gap="large")
+    with col_model:
+        with st.expander("Categorizer report", expanded=True):
+            st.metric("Held-out accuracy", f"{clf_report['accuracy'] * 100:.1f}%")
+            st.json({k: v for k, v in clf_report.items() if k in ("macro avg", "weighted avg")})
+    with col_validation:
+        with st.expander("Data validation report", expanded=True):
+            st.metric("Rows dropped", validation_report.get("rows_dropped", 0))
+            st.json(validation_report)
 
-# --- LLM Insights ---
-st.subheader("🧠 LLM-generated insights")
-api_key_input = st.text_input("OpenAI API key (optional — runs in mock mode without one)", type="password")
+with insights_tab:
+    st.subheader("AI-generated notes")
+    st.markdown('<div class="section-note">A language model can summarize the displayed totals and flags. No API key is needed for the demo.</div>', unsafe_allow_html=True)
+    with st.expander("Use a personal OpenAI API key (optional)"):
+        api_key_input = st.text_input("API key", type="password", help="Used only for this request. The built-in mock mode works without a key.")
+    if st.button("Generate spending notes", type="primary"):
+        with st.spinner("Preparing your notes…"):
+            insights = generate_insights(cat_totals, anomalies, eval_metrics, api_key=api_key_input or None)
+        st.caption(f"Mode: {insights.get('_mode', 'unknown')}")
+        st.info(insights["summary"])
+        for item in insights["insights"]:
+            icon = "⚠️" if item["severity"] == "warning" else "✦"
+            st.markdown(f"**{icon} {item['title']}**  \n{item['detail']}")
+        st.caption(insights.get("top_category_note", ""))
 
-if st.button("Generate insights"):
-    with st.spinner("Generating insights..."):
-        insights = generate_insights(cat_totals, anomalies, eval_metrics, api_key=api_key_input or None)
-    st.info(f"Mode: {insights.get('_mode', 'unknown')}")
-    st.write(insights["summary"])
-    for item in insights["insights"]:
-        icon = "🔴" if item["severity"] == "warning" else "🔵"
-        st.markdown(f"{icon} **{item['title']}** — {item['detail']}")
-    st.caption(insights.get("top_category_note", ""))
-
-# --- Categorizer transparency ---
-with st.expander("Model details: categorization report (held-out test set)"):
-    st.json({k: v for k, v in clf_report.items() if k in ("accuracy", "macro avg", "weighted avg")})
-
-with st.expander("Data validation report"):
-    st.json(validation_report)
+st.divider()
+st.caption("FinPulse is a portfolio demo using synthetic transactions. It does not connect to a bank or provide financial advice.")
 
