@@ -28,6 +28,9 @@ st.markdown(
     .stApp { background:var(--canvas); color:var(--ink); }
     [data-testid="stHeader"] { background:rgba(244,247,251,.92); }
     [data-testid="stAppViewContainer"] > .main .block-container { max-width:1420px; padding-top:2rem; padding-bottom:3rem; }
+    [data-testid="stSidebar"] { background:#10213a; }
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p { color:#bfd0de; }
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h3 { color:#fff; }
     html, body, [class*="css"] { font-family:'DM Sans',sans-serif; }
     h1, h2, h3 { font-family:'Manrope',sans-serif; color:var(--ink); }
     .hero { padding:2rem 2.2rem 1.9rem; border-radius:22px; color:white; margin:0 0 1.3rem;
@@ -42,6 +45,8 @@ st.markdown(
     [data-testid="stMetricValue"] { color:var(--ink); font-family:'Manrope',sans-serif; }
     [data-testid="stTabs"] { margin-top:1.4rem; }
     [data-testid="stTabs"] button { font-weight:600; }
+    [data-testid="stTabs"] button[role="tab"] { color:#607189; }
+    [data-testid="stTabs"] button[role="tab"][aria-selected="true"] { color:#0f8b8d; }
     [data-testid="stExpander"] { background:#fff; border:1px solid var(--line); border-radius:12px; }
     div[data-testid="stCaptionContainer"] { color:var(--muted); }
     .section-note { color:var(--muted); margin-top:-.55rem; margin-bottom:1rem; }
@@ -97,7 +102,7 @@ st.markdown(
 
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Transactions", f"{validation_report.get('rows_out', len(df)):,}", help="Rows retained after validation")
-m2.metric("Top spend category", str(top_category["category"]), f"${top_category['amount']:,.0f}")
+m2.metric(f"Top category · {top_category['category']}", f"${top_category['amount']:,.0f}")
 m3.metric("Flagged for review", f"{len(anomalies):,}", help="Model flags; not fraud determinations")
 m4.metric("Detector F1", f"{eval_metrics['f1']:.3f}" if eval_metrics else "N/A", help="Measured against injected labels in this synthetic dataset")
 
