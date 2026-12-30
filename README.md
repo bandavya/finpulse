@@ -22,6 +22,7 @@ The dashboard works without an API key. The optional insights panel uses a deter
 - **Anomaly investigation:** each Isolation Forest flag includes category amount context and merchant frequency. Reviewers can mark it likely unusual, likely normal, or needing context. Decisions last for the current Streamlit session and do not retrain a model.
 - **Presentation:** custom FinPulse favicon, responsive dashboard layout, and a light/dark appearance toggle.
 - **Dashboard:** shows category totals, monthly trends, validation details, model metrics, and flagged transactions.
+- **CSV upload:** users can select date, merchant/description, and signed amount columns from a bank export. Invalid rows are dropped and counted; uploaded data has no ground-truth labels, so synthetic evaluation metrics are hidden.
 
 ## Pipeline
 
@@ -33,7 +34,7 @@ The dashboard works without an API key. The optional insights panel uses a deter
 
 ## Limitations and next steps
 
-The demo uses generated transactions with deliberately injected high amounts. That makes the evaluation reproducible, but it does not establish performance on real financial data. Reviewer decisions are session-only and are not persisted or used for model training. A useful next extension would be CSV upload with an explicit column-mapping and validation flow, followed by a separate evaluation on an anonymized dataset.
+The synthetic demo uses deliberately injected high amounts. That makes evaluation reproducible, but does not establish performance on real financial data. CSV uploads are normalized in memory and are not written to storage by the app. The app currently maps uploaded merchants using the categorizer trained on synthetic examples, so unfamiliar merchants can receive poor categories. Uploads have no ground-truth labels, so their anomaly flags cannot be scored as precision/recall/F1. Reviewer decisions are session-only and are not persisted or used for model training.
 
 ## Tests
 
