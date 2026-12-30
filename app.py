@@ -261,7 +261,9 @@ with methods_tab:
     col_model, col_validation = st.columns(2, gap="large")
     with col_model:
         with st.expander("Categorizer report", expanded=True):
-            st.metric("Held-out accuracy", f"{clf_report['accuracy'] * 100:.1f}%")
+            st.metric("Held-out accuracy (synthetic test set)", f"{clf_report['accuracy'] * 100:.1f}%")
+            if data_source == "Upload CSV":
+                st.caption("This score is from a synthetic held-out sample. Uploaded merchants are categorized by the same model, but their category accuracy has not been measured.")
             st.json({k: v for k, v in clf_report.items() if k in ("macro avg", "weighted avg")})
     with col_validation:
         with st.expander("Data validation report", expanded=True):
