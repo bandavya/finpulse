@@ -87,16 +87,77 @@ def load_and_process(n_months, anomaly_rate):
     return featured, validation_report, clf_report, eval_metrics
 
 
+def load_uploaded_transactions(file_bytes, date_column, merchant_column, amount_column):
+    """Normalize a user's CSV into the same schema used by the demo pipeline."""
+    uploaded = pd.read_csv(pd.io.common.BytesIO(file_bytes))
+    raw = pd.DataFrame({
+        "txn_id": range(1, len(uploaded) + 1),
+        "raw_date": uploaded[date_column],
+        "raw_merchant": uploaded[merchant_column],
+        "raw_amount": uploaded[amount_column],
+    })
+    cleaned = preprocess(raw)
+    validation_report = cleaned.attrs.get("validation_report", {})
+    if cleaned.empty:
+        raise ValueError("No rows had a usable date, merchant description, and amount. Check the column mapping and file contents.")
+
+    # Uploaded data has no labels, so use the demo's labeled merchants to fit
+    # the existing text categorizer and do not report synthetic-data metrics.
+    training = preprocess(generate_transactions(n_months=6, anomaly_rate=0.03))
+    pipeline, clf_report = train_categorizer(training)
+    preds, confidences = categorize(pipeline, cleaned["merchant_clean"])
+    cleaned["category"] = preds
+    cleaned["category_confidence"] = confidences
+    featured, _ = detect_anomalies(cleaned)
+    return featured, validation_report, clf_report
+
+
 with st.sidebar:
     st.markdown("### FinPulse")
-    st.caption("Explore a generated transaction history.")
-    n_months = st.slider("History length", 2, 12, 6, format="%d months")
-    anomaly_rate = st.slider("Injected anomaly rate", 0.01, 0.08, 0.03, step=0.01, format="%.2f")
-    st.divider()
-    st.caption("Demo data is synthetic and contains labeled high-amount examples for evaluation.")
+    data_source = st.radio("Transaction data", ["Synthetic demo", "Upload CSV"], horizontal=False)
+    if data_source == "Synthetic demo":
+        st.caption("Explore a generated transaction history.")
+        n_months = st.slider("History length", 2, 12, 6, format="%d months")
+        anomaly_rate = st.slider("Injected anomaly rate", 0.01, 0.08, 0.03, step=0.01, format="%.2f")
+        st.caption("Synthetic data includes labels for model evaluation.")
+    else:
+        st.caption("Upload a CSV with a date, merchant or description, and signed amount column.")
+        uploaded_file = st.file_uploader("Choose transaction CSV", type=["csv"])
 
 
-df, validation_report, clf_report, eval_metrics = load_and_process(n_months, anomaly_rate)
+if data_source == "Synthetic demo":
+    df, validation_report, clf_report, eval_metrics = load_and_process(n_months, anomaly_rate)
+    source_label = f"Synthetic demo data · {n_months} month view"
+else:
+    if uploaded_file is None:
+        st.info("Choose a CSV file in the sidebar to view your transactions. The app processes it for this session and does not write the original file to storage.")
+        st.stop()
+    try:
+        csv_preview = pd.read_csv(uploaded_file)
+    except Exception as exc:
+        st.error(f"Could not read this CSV: {exc}")
+        st.stop()
+    if csv_preview.empty or len(csv_preview.columns) < 3:
+        st.error("The CSV needs at least three columns: date, merchant/description, and amount.")
+        st.stop()
+    with st.sidebar:
+        st.markdown("**Match your CSV columns**")
+        csv_columns = list(csv_preview.columns)
+        date_column = st.selectbox("Date column", csv_columns, index=0)
+        merchant_column = st.selectbox("Merchant or description column", csv_columns, index=min(1, len(csv_columns) - 1))
+        amount_column = st.selectbox("Signed amount column", csv_columns, index=min(2, len(csv_columns) - 1))
+        st.caption("Use negative values for spending and positive values for income. If your bank separates debit and credit columns, combine them into one signed amount column first.")
+    try:
+        df, validation_report, clf_report = load_uploaded_transactions(
+            uploaded_file.getvalue(), date_column, merchant_column, amount_column
+        )
+    except Exception as exc:
+        st.error(f"Could not process the selected columns: {exc}")
+        st.stop()
+    eval_metrics = None
+    anomaly_rate = 0.03
+    n_months = 6
+    source_label = f"Uploaded CSV · {len(df):,} valid transactions"
 spend_df = df[df["category"] != "Income"].copy()
 spend_df["amount"] = spend_df["amount"].abs()
 cat_totals = spend_df.groupby("category", as_index=False)["amount"].sum().sort_values("amount", ascending=False)
@@ -109,7 +170,7 @@ st.markdown(
       <div class="hero-kicker">FinPulse · transaction intelligence</div>
       <h1>Spending, with signals.</h1>
       <p>Turn messy transaction descriptions into a clear view of category trends and records worth a closer look.</p>
-      <span class="hero-chip">Synthetic demo data&nbsp; · &nbsp;{n_months} month view</span>
+      <span class="hero-chip">{source_label}</span>
     </section>
     """,
     unsafe_allow_html=True,
@@ -119,7 +180,7 @@ m1, m2, m3, m4 = st.columns(4)
 m1.metric("Transactions", f"{validation_report.get('rows_out', len(df)):,}", help="Rows retained after validation")
 m2.metric(f"Top category · {top_category['category']}", f"${top_category['amount']:,.0f}")
 m3.metric("Flagged for review", f"{len(anomalies):,}", help="Model flags; not fraud determinations")
-m4.metric("Detector F1", f"{eval_metrics['f1']:.3f}" if eval_metrics else "N/A", help="Measured against injected labels in this synthetic dataset")
+m4.metric("Detector F1", f"{eval_metrics['f1']:.3f}" if eval_metrics else "N/A", help="Measured against injected labels in this synthetic dataset; not available for unlabeled uploads")
 
 overview_tab, review_tab, methods_tab, insights_tab = st.tabs(["Overview", "Investigate flags", "Models & data", "AI insights"])
 
@@ -155,10 +216,12 @@ with review_tab:
     st.markdown('<div class="section-note">A model flag is a prompt for review, not a fraud determination.</div>', unsafe_allow_html=True)
     if eval_metrics:
         st.caption(f"On this synthetic sample: precision {eval_metrics['precision']:.3f} · recall {eval_metrics['recall']:.3f} · F1 {eval_metrics['f1']:.3f} · {eval_metrics['n_true_anomalies']} injected labels · {eval_metrics['n_flagged']} flags")
+    else:
+        st.caption("These are model flags on your uploaded data. There are no ground-truth labels, so precision, recall, and F1 are not available.")
     if anomalies.empty:
         st.info("No transactions were flagged with these settings.")
     else:
-        review_key = f"anomaly_reviews_{n_months}_{anomaly_rate:.2f}"
+        review_key = f"anomaly_reviews_{data_source}_{n_months}_{anomaly_rate:.2f}"
         if review_key not in st.session_state:
             st.session_state[review_key] = {}
         review_state = st.session_state[review_key]
@@ -180,7 +243,7 @@ with review_tab:
                     st.markdown(f"**{row['category']}**  ·  score `{row['anomaly_score']:.3f}`")
                     st.write(evidence["amount_context"])
                     st.write(evidence["merchant_context"])
-                    st.caption(evidence["model_context"])
+                    st.caption(evidence["model_context"].replace("generated dataset", "uploaded dataset"))
                 with choice:
                     selected = st.selectbox("Your assessment", review_labels, index=review_labels.index(review_state.get(status_key, "Unreviewed")), key=f"review_{review_key}_{status_key}")
                     review_state[status_key] = selected
@@ -189,9 +252,12 @@ with review_tab:
 
 with methods_tab:
     st.subheader("Compare detection methods")
-    st.markdown('<div class="section-note">All scores below use the generated labels. They are not real-world performance estimates.</div>', unsafe_allow_html=True)
-    comparison_df = compare_detectors(df, contamination=anomaly_rate)
-    st.dataframe(comparison_df, use_container_width=True, hide_index=True)
+    if eval_metrics:
+        st.markdown('<div class="section-note">All scores below use the generated labels. They are not real-world performance estimates.</div>', unsafe_allow_html=True)
+        comparison_df = compare_detectors(df, contamination=anomaly_rate)
+        st.dataframe(comparison_df, use_container_width=True, hide_index=True)
+    else:
+        st.markdown('<div class="section-note">Uploaded transactions are unlabeled, so detector comparison scores are hidden. You can still inspect categories, confidence, and validation results below.</div>', unsafe_allow_html=True)
     col_model, col_validation = st.columns(2, gap="large")
     with col_model:
         with st.expander("Categorizer report", expanded=True):
@@ -205,6 +271,8 @@ with methods_tab:
 with insights_tab:
     st.subheader("AI-generated notes")
     st.markdown('<div class="section-note">A language model can summarize the displayed totals and flags. No API key is needed for the demo.</div>', unsafe_allow_html=True)
+    if data_source == "Upload CSV":
+        st.warning("If you enter an API key and generate live notes, category totals and the flagged transaction details (including merchant descriptions) are sent to OpenAI. Mock mode stays on this app.")
     with st.expander("Use a personal OpenAI API key (optional)"):
         api_key_input = st.text_input("API key", type="password", help="Used only for this request. The built-in mock mode works without a key.")
     if st.button("Generate spending notes", type="primary"):
@@ -218,5 +286,5 @@ with insights_tab:
         st.caption(insights.get("top_category_note", ""))
 
 st.divider()
-st.caption("FinPulse is a portfolio demo using synthetic transactions. It does not connect to a bank or provide financial advice.")
+st.caption("FinPulse is a portfolio demo. Uploaded CSV files are not written to storage by the app. It does not connect to a bank or provide financial advice.")
 
